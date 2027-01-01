@@ -1,47 +1,47 @@
-import axios from 'axios';
-import Head from 'next/head'
-import Image from 'next/image'
-import Home from '../component/Home';
-import Layout from '../component/layout/Layout'
-import styles from '../styles/Home.module.css'
+import { useRouter } from "next/router";
+import Filters from "@/components/Filters";
+import JobCard from "@/components/JobCard";
+import Layout from "@/components/Layout";
+import Pagination from "@/components/Pagination";
+import { backendAsGuest } from "@/lib/backend";
+import { toJobQuery, withParam } from "@/lib/job-query";
 
-export default function Main({ data }) {
-  console.log(data);
+export default function HomePage({ jobs, count, page, pages }) {
+  const { query } = useRouter();
+  const search = [query.keyword && `"${query.keyword}"`, query.location && `in ${query.location}`]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <Layout>
-      <Home data={data}/>
+      <div className="with-sidebar">
+        <Filters />
+        <section>
+          <h1>{search ? `Jobs for ${search}` : "Recent jobs"}</h1>
+          <p className="muted">
+            {count} {count === 1 ? "job" : "jobs"} found
+          </p>
+          {jobs.length > 0 ? (
+            jobs.map((job) => <JobCard key={job.id} job={job} />)
+          ) : (
+            <p className="empty">No jobs match. Try removing a filter.</p>
+          )}
+          <Pagination page={page} pages={pages} query={query} />
+        </section>
+      </div>
     </Layout>
   );
 }
 
-export const getServerSideProps = async ({ query }) => {
-
-  console.log(query);
-  
-  const jobType = query.jobType || "";
-  const education = query.education || "";
-  const experience = query.experience || "";
-  const keyword = query.keyword || "";
-  const location = query.location || "";
-  const page = query.page || 1;
-
-  let min_salary = "";
-  let max_salary = "";
-
-  if (query.salary) {
-    const [min, max] = query.salary.split("-");
-    min_salary = min;
-    max_salary = max;
-  }
-
-
-   const queryStr = `keyword=${keyword}&location=${location}&page=${page}&jobType=${jobType}&education=${education}&experience=${experience}&min_salary=${min_salary}&max_salary=${max_salary}`;
-
-  const response = await axios.get(`${process.env.API}/api/jobs?${queryStr}`);
-  const data = response.data;
-  return {
-    props: {
-      data
+export async function getServerSideProps({ query }) {
+  try {
+    return { props: await backendAsGuest(`/jobs?${toJobQuery(query)}`) };
+  } catch (error) {
+    const isPastLastPage = error.status === 404 && query.page;
+    if (isPastLastPage) {
+      return { redirect: { destination: withParam(query, "page", null), permanent: false } };
     }
+    if (error.status === 400) return { notFound: true };
+    throw error;
   }
 }

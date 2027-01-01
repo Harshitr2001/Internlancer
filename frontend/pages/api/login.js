@@ -1,47 +1,22 @@
-import axios from "axios";
-import cookie from "cookie";
+import { backend } from "@/lib/backend";
+import { saveToken } from "@/lib/session";
 
-export default async (req, res) => {
-  if (req.method === "POST") {
-    const { username, password } = req.body;
+export default async function login(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
 
-    try {
-      const response = await axios.post(
-        `${process.env.API}/api/token`,
-        {
-          username,
-          password,
-        },
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-
-      if (response.data.access) {
-        res.setHeader("Set-Cookie", [
-          cookie.serialize("access", response.data.access, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV !== "development",
-            maxAge: 60 * 60 * 24 * 15,
-            sameSite: "Lax",
-            path: "/",
-          }),
-        ]);
-
-        return res.status(200).json({
-          success: true,
-        });
-      } else {
-        res.status(response.status).json({
-          error: "Authentication failed",
-        });
-      }
-    } catch (error) {
-      res.status(error.response.status).json({
-        error: error.response && error.response.data.error,
-      });
+  const { email, password } = req.body || {};
+  try {
+    const { access } = await backend("/token", {
+      method: "POST",
+      body: { username: email, password },
+    });
+    saveToken(res, access);
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    if (error.status === 401 || error.status === 400) {
+      return res.status(error.status).json({ error: "The email or password is incorrect." });
     }
+    console.error("Login failed:", error);
+    return res.status(502).json({ error: "The server is not available. Please try again." });
   }
-};
+}

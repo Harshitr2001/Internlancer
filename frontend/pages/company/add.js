@@ -1,32 +1,24 @@
-import Layout from "../../component/layout/Layout";
-import NewJob from "../../component/NewJob";
-import { isAuthenticatedUser } from "../../utils/isAuthenticated";
+import { useRouter } from "next/router";
+import { toast } from "react-toastify";
+import JobForm from "@/components/JobForm";
+import Layout from "@/components/Layout";
+import { request } from "@/lib/client";
+import { protectedPage } from "@/lib/protected-page";
 
-export default function NewJobPage({ token }) {
+export default function AddJobPage() {
+  const router = useRouter();
+
+  async function create(job) {
+    await request("POST", "/jobs", job);
+    toast.success("Job posted.");
+    await router.push("/company");
+  }
+
   return (
-    <Layout title="Post a new Job">
-      <NewJob token={token} />
+    <Layout title="Post a job" narrow>
+      <JobForm title="Post a job" submitLabel="Post job" onSave={create} />
     </Layout>
   );
 }
 
-export async function getServerSideProps({ req }) {
-  const token = req.cookies.access;
-
-  const user = await isAuthenticatedUser(token);
-
-  if (!user) {
-    return {
-      redirect: {
-        destination: "/auth/login",
-        permanent: false,
-      },
-    };
-  }
-
-  return {
-    props: {
-      token,
-    },
-  };
-}
+export const getServerSideProps = protectedPage();

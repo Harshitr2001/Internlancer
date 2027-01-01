@@ -1,112 +1,44 @@
-import Layout from "../../../component/layout/Layout";
-import { isAuthenticatedUser } from "../../../utils/isAuthenticated";
-import axios from "axios";
 import Link from "next/link";
-import DataTable from "react-data-table-component";
+import Layout from "@/components/Layout";
+import Table from "@/components/Table";
+import { backend } from "@/lib/backend";
+import { formatDate } from "@/lib/format";
+import { protectedPage } from "@/lib/protected-page";
 
-export default function JobCandidatesPage({ candidatesApplied, error }) {
+const COLUMNS = [
+  { label: "Name", render: (candidate) => candidate.name },
+  {
+    label: "Email",
+    render: ({ email }) => (email ? <a href={`mailto:${email}`}>{email}</a> : "Not available"),
+  },
+  { label: "Applied on", render: (candidate) => formatDate(candidate.appliedAt) },
+  {
+    label: "Resume",
+    render: (candidate) => (
+      <a href={`/api/applications/${candidate.id}/resume`} download>
+        Download resume
+      </a>
+    ),
+  },
+];
 
-  const columns = [
-    {
-      name: "Job Name",
-      sortable: true,
-      selector: (row) => row.title,
-    },
-    {
-      name: "User ID",
-      sortable: true,
-      selector: (row) => row.id,
-    },
-    {
-      name: "Candidate Resume",
-      sortable: true,
-      selector: (row) => row.resume,
-    },
-    {
-      name: "Applied At",
-      sortable: true,
-      selector: (row) => row.appliedAt,
-    },
-  ];
-
-  const data = [];
-
-  candidatesApplied &&
-    candidatesApplied.forEach((item) => {
-      data.push({
-        title: item.job.title,
-        id: item.user,
-        salary: item.salary,
-        resume: (
-          <Link href={`${process.env.RESUME_URL}/${item.resume}`}>
-            <a
-              className="text-success text-center ml-4"
-              rel="noreferrer"
-              target="_blank"
-            >
-              <b>
-                <i aria-hidden className="fas fa-download"></i> View Resume
-              </b>
-            </a>
-          </Link>
-        ),
-        appliedAt: item.appliedAt.substring(0, 10),
-      });
-    });
-
+export default function CandidatesPage({ job, candidates }) {
   return (
-    <Layout>
-        <div className="row">
-      <div className="col-2"></div>
-      <div className="col-8 mt-5">
-        <h4 className="my-5">
-          {candidatesApplied &&
-            `${candidatesApplied.length} Candidates applied to this job`}
-        </h4>
-        <DataTable columns={columns} data={data} pagination responsive />
-      </div>
-      <div className="col-2"></div>
-    </div>
+    <Layout title={`Candidates for ${job.title}`}>
+      <p>
+        <Link href="/company">Back to my jobs</Link>
+      </p>
+      <h1>Candidates for {job.title}</h1>
+      <Table columns={COLUMNS} rows={candidates} empty="Nobody has applied to this job yet." />
     </Layout>
   );
 }
 
-export async function getServerSideProps({ req, params }) {
-  const token = req.cookies.access;
-
-  const user = await isAuthenticatedUser(token);
-
-  if (!user) {
-    return {
-      redirect: {
-        destination: "/auth/login",
-        permanent: false,
-      },
-    };
-  }
-
-  try {
-    const res = await axios.get(
-      `${process.env.API}/api/job/${params.id}/candidates/`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    );
-
-    const candidatesApplied = res.data;
-
-    return {
-      props: {
-        candidatesApplied,
-      },
-    };
-  } catch (error) {
-    return {
-      props: {
-        error: error.response.data.detail,
-      },
-    };
-  }
-}
+export const getServerSideProps = protectedPage(async ({ params }, token) => {
+  const path = `/jobs/${encodeURIComponent(params.id)}`;
+  const [candidates, { job }] = await Promise.all([
+    backend(`${path}/candidates`, { token }),
+    backend(path, { token }),
+  ]);
+  return { candidates, job };
+});

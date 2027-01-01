@@ -1,204 +1,134 @@
+from django.db import transaction
+from django.db.models import Avg, Count, Max, Min
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
-from rest_framework.response import Response
-from django.shortcuts import render
-from rest_framework.decorators import api_view, permission_classes
-from job.filters import JobFilters
-from rest_framework import status
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import IsAuthenticated
-from job.serializers import CandidatesAppliedSerializer, JobSerializer
+from rest_framework.permissions import SAFE_METHODS, AllowAny, BasePermission
+from rest_framework.permissions import IsAuthenticatedOrReadOnly as LoginToWrite
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from account.resumes import resume_response
+
+from .filters import JobFilter
 from .models import CandidatesApplied, Job
-from django.db.models import Max, Min, Avg, Count
+from .serializers import CandidateSerializer, JobSerializer, MyApplicationSerializer
 
 
-@api_view(['GET'])
-def getAllJobs(request):
-    # jobs = Job.objects.all()
-    print('get all')
-    filterset = JobFilters(
-        request.GET, queryset=Job.objects.all().order_by('id'))
-    resPerPage = 3
-    paginator = PageNumberPagination()
-    paginator.page_size = resPerPage
-    count = filterset.qs.count()
-    queryset = paginator.paginate_queryset(filterset.qs, request)
-    serializer = JobSerializer(queryset, many=True)
-    print(serializer.data)
-    return Response({"count": count,
-                     "resPerPage": resPerPage,
-                     'jobs': serializer.data})
+class IsOwnerOrReadOnly(BasePermission):
+    message = "Only the person who posted this job can change it."
+
+    def has_object_permission(self, request, view, job):
+        return request.method in SAFE_METHODS or job.user_id == request.user.id
 
 
-@api_view(['GET'])
-def getJobById(request, pk):
-    # job = Job.objects.get(id=pk)
-    job = get_object_or_404(Job, id=pk)
-    candidates = job.candidatesapplied_set.all().count()
-    serializer = JobSerializer(job, many=False)
-    return Response({'job': serializer.data, 'candidates': candidates})
+class JobPagination(PageNumberPagination):
+    page_size = 6
+
+    def get_paginated_response(self, data):
+        return Response(
+            {
+                "count": self.page.paginator.count,
+                "pages": self.page.paginator.num_pages,
+                "page": self.page.number,
+                "jobs": data,
+            }
+        )
 
 
-@api_view(['POST'])
-def newJob(request):
-    print(".........")
-    print(request.data)
-    request.data['user'] = request.user
-    data = request.data
-    job = Job.objects.create(**data)
-    serializer = JobSerializer(job, many=False)
-    return Response(serializer.data)
+class JobListView(generics.ListCreateAPIView):
+    queryset = Job.objects.all()
+    serializer_class = JobSerializer
+    permission_classes = [LoginToWrite]
+    pagination_class = JobPagination
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = JobFilter
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
 
 
-@api_view(['DELETE'])
-def deleteJob(request, pk):
-    job = get_object_or_404(Job, id=pk)
-    job.delete()
-    return Response({"message": "Job Deleted Successfully"})
+class JobDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Job.objects.all()
+    serializer_class = JobSerializer
+    permission_classes = [LoginToWrite, IsOwnerOrReadOnly]
+
+    def retrieve(self, request, *args, **kwargs):
+        job = self.get_object()
+        applications = job.candidatesapplied_set
+        user_id = request.user.id
+        return Response(
+            {
+                "job": self.get_serializer(job).data,
+                "candidates": applications.count(),
+                "isOwner": user_id is not None and job.user_id == user_id,
+                "hasApplied": user_id is not None and applications.filter(user=user_id).exists(),
+            }
+        )
 
 
-@api_view(['GET'])
-def getTopicStats(request, topic):
+class ApplyView(APIView):
+    @transaction.atomic
+    def post(self, request, pk):
+        # Locking the job stops two quick clicks from creating two applications.
+        job = get_object_or_404(Job.objects.select_for_update(), id=pk)
+        resume = request.user.userprofile.resume
 
-    args = {'title__icontains': topic}
-    jobs = Job.objects.filter(**args)
+        if job.user_id == request.user.id:
+            raise ValidationError(["You cannot apply to your own job."])
+        if job.is_closed:
+            raise ValidationError(["This job no longer accepts applications."])
+        if job.candidatesapplied_set.filter(user=request.user).exists():
+            raise ValidationError(["You have already applied to this job."])
+        if not resume:
+            raise ValidationError(["Please upload your resume before you apply."])
 
-    if len(jobs) == 0:
-        return Response({'message': 'No stats found for {topics}'.format(topic=topic)})
-
-    stats = jobs.aggregate(
-        total_jobs=Count('title'),
-        avg_positions=Avg('positions'),
-        avg_salary=Avg('salary'),
-        min_salary=Min('salary'),
-        max_salary=Max('salary')
-    )
-
-    return Response(stats)
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def applyToJob(request, pk):
-
-    user = request.user
-    job = get_object_or_404(Job, id=pk)
-
-    if user.userprofile.resume == "":
-        return Response({'error': 'Please upload your resume'},
-                        status=status.HTTP_400_BAD_REQUEST)
-
-    if job.lastDate < timezone.now():
-        return Response({
-            'error': 'Job Expired.'
-        }, status=status.HTTP_400_BAD_REQUEST)
-
-    alreadyApplied = job.candidatesapplied_set.filter(user=user).exists()
-
-    if alreadyApplied:
-        return Response({'error': "You have already applied to this job"},
-                        status=status.HTTP_400_BAD_REQUEST)
-
-    jobApplied = CandidatesApplied.objects.create(
-        job=job,
-        user=user,
-        resume=user.userprofile.resume
-    )
-
-    return Response({
-        'applied': True,
-        'job_id': jobApplied.id
-    }, status=status.HTTP_200_OK)
+        CandidatesApplied.objects.create(job=job, user=request.user, resume=resume.name)
+        return Response(status=status.HTTP_201_CREATED)
 
 
-@api_view(['PUT'])
-@permission_classes([IsAuthenticated])
-def updateJob(request, pk):
-    job = get_object_or_404(Job, id=pk)
+class CandidateListView(generics.ListAPIView):
+    serializer_class = CandidateSerializer
 
-    if job.user != request.user:
-        return Response({'message': 'You can not update this job'}, status=status.HTTP_403_FORBIDDEN)
-
-    job.title = request.data['title']
-    job.description = request.data['description']
-    job.email = request.data['email']
-    job.address = request.data['address']
-    job.jobType = request.data['jobType']
-    job.education = request.data['education']
-    job.industry = request.data['industry']
-    job.experience = request.data['experience']
-    job.salary = request.data['salary']
-    job.positions = request.data['positions']
-    job.company = request.data['company']
-
-    job.save()
-
-    serializer = JobSerializer(job, many=False)
-
-    return Response(serializer.data)
+    def get_queryset(self):
+        job = get_object_or_404(Job, id=self.kwargs["pk"], user=self.request.user)
+        return job.candidatesapplied_set.select_related("user")
 
 
-# @api_view(['GET'])
-# @permission_classes([IsAuthenticated])
-# def applyToJob(request):
+class CandidateResumeView(APIView):
+    """Only the employer who received the application can download its resume."""
 
-#     args = {'user_id': request.user.id}
-
-#     jobs = CandidatesApplied.objects.filter(**args)
-
-#     serializer = CandidatesAppliedSerializer(jobs, many=True)
-
-#     return Response(serializer.data)
+    def get(self, request, pk):
+        application = get_object_or_404(CandidatesApplied, id=pk, job__user=request.user)
+        return resume_response(application.resume)
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def isApplied(request, pk):
-    print('checking')
-    user = request.user
+class MyJobListView(generics.ListAPIView):
+    serializer_class = JobSerializer
 
-    job = get_object_or_404(Job, id=pk)
-    applied = job.candidatesapplied_set.filter(user=user).exists()
-    return Response(applied)
+    def get_queryset(self):
+        return Job.objects.filter(user=self.request.user)
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def getCurrentUserJobs(request):
+class MyApplicationListView(generics.ListAPIView):
+    serializer_class = MyApplicationSerializer
 
-    args = {'user': request.user.id}
-
-    jobs = Job.objects.filter(**args)
-    serializer = JobSerializer(jobs, many=True)
-
-    return Response(serializer.data)
+    def get_queryset(self):
+        return CandidatesApplied.objects.filter(user=self.request.user).select_related("job")
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def getCandidatesApplied(request, pk):
+class TopicStatsView(APIView):
+    permission_classes = [AllowAny]
 
-    user = request.user
-
-    job = get_object_or_404(Job, id=pk)
-
-    if job.user != user:
-
-        return Response({
-            'error': 'You cannot access this job'
-        }, status=status.HTTP_403_FORBIDDEN)
-
-    candidates = job.candidatesapplied_set.all()
-
-    serializer = CandidatesAppliedSerializer(candidates, many=True)
-
-    return Response(serializer.data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def getCurrentUserAppliedJobs(request):
-    args = {'user_id': request.user.id}
-    jobs = CandidatesApplied.objects.filter(**args)
-    serializer = CandidatesAppliedSerializer(jobs, many=True)
-    return Response(serializer.data)
+    def get(self, request, topic):
+        return Response(
+            Job.objects.filter(title__icontains=topic).aggregate(
+                total_jobs=Count("id"),
+                avg_positions=Avg("positions"),
+                avg_salary=Avg("salary"),
+                min_salary=Min("salary"),
+                max_salary=Max("salary"),
+            )
+        )

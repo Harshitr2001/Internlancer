@@ -14,6 +14,6 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='job',
             name='lastDate',
-            field=models.DateTimeField(default=job.models.Getdatetime),
+            field=models.DateTimeField(default=job.models.default_last_date),
         ),
     ]

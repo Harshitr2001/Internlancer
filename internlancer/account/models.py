@@ -1,21 +1,17 @@
-from django.db import models
-from django.contrib.auth.models import User
-from django.dispatch import receiver
-from django.db.models.signals import post_save
+import uuid
 
-# Create your models here.
+from django.contrib.auth.models import User
+from django.db import models
+
+
+def resume_path(instance, filename):
+    """Use a random name, so that a resume address cannot be guessed."""
+    return f"resumes/{uuid.uuid4()}.pdf"
 
 
 class UserProfile(models.Model):
-    user = models.OneToOneField(
-        User, related_name='userprofile', on_delete=models.CASCADE)
-    resume = models.FileField(null=True)
+    user = models.OneToOneField(User, related_name="userprofile", on_delete=models.CASCADE)
+    resume = models.FileField(null=True, blank=True, upload_to=resume_path)
 
-
-@receiver(post_save, sender=User)
-def save_profile(sender, instance, created, **kwargs):
-    user = instance
-
-    if created:
-        profile = UserProfile(user=user)
-        profile.save()
+    def __str__(self):
+        return self.user.username

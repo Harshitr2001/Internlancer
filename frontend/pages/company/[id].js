@@ -1,51 +1,28 @@
-import Layout from "../../component/layout/Layout";
-import UpdateJob from "../../component/UpdateJob";
-import { isAuthenticatedUser } from "../../utils/isAuthenticated";
-import axios from "axios";
+import { useRouter } from "next/router";
+import { toast } from "react-toastify";
+import JobForm from "@/components/JobForm";
+import Layout from "@/components/Layout";
+import { backend } from "@/lib/backend";
+import { request } from "@/lib/client";
+import { protectedPage } from "@/lib/protected-page";
 
-export default function UpdateJobPage({ job, token, error }) {
+export default function EditJobPage({ job }) {
+  const router = useRouter();
+
+  async function update(changes) {
+    await request("PUT", `/jobs/${job.id}`, changes);
+    toast.success("Job updated.");
+    await router.push("/company");
+  }
 
   return (
-    <Layout>
-      <UpdateJob job={job} token={token} />
+    <Layout title="Edit job" narrow>
+      <JobForm title="Edit job" submitLabel="Save changes" job={job} onSave={update} />
     </Layout>
   );
 }
 
-export async function getServerSideProps({ req, params }) {
-  const token = req.cookies.access;
-
-  const user = await isAuthenticatedUser(token);
-
-  if (!user) {
-    return {
-      redirect: {
-        destination: "/auth/login",
-        permanent: false,
-      },
-    };
-  }
-
-  try {
-    const res = await axios.get(
-      `${process.env.API}/api/job/${params.id}`
-    );
-
-    console.log(res.data);
-
-    const job = res.data.job;
-
-    return {
-      props: {
-        job,
-        token,
-      },
-    };
-  } catch (error) {
-    return {
-      props: {
-        error: error.response.data.detail,
-      },
-    };
-  }
-}
+export const getServerSideProps = protectedPage(async ({ params }, token) => {
+  const { job, isOwner } = await backend(`/jobs/${encodeURIComponent(params.id)}`, { token });
+  return isOwner ? { job } : null;
+});

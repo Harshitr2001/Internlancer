@@ -1,103 +1,36 @@
-import React, { useState, useContext, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/router";
 import { toast } from "react-toastify";
-import AuthContext from '../../context/auth';
+import AccountFields from "@/components/AccountFields";
+import Form from "@/components/Form";
+import Layout from "@/components/Layout";
+import { request } from "@/lib/client";
 
-const Register = () => {
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-
+export default function RegisterPage() {
   const router = useRouter();
 
-  const { loading, error, isAuthenticated, register, clearErrors } = useContext(AuthContext);
-
-  useEffect(() => {
-
-    if (error) {
-      toast.error(error);
-      clearErrors();
-    }
-
-    if (isAuthenticated && !loading) {
-      router.push("/");
-    }
-    
-  }, [isAuthenticated, error, loading]);
-
-  const submitHandler = (e) => {
-    e.preventDefault();
-    register({ firstName, lastName, email, password });
-  };
+  async function register(form) {
+    await request("POST", "/register", Object.fromEntries(form));
+    toast.success("Your account is ready. Please log in.");
+    await router.push("/auth/login");
+  }
 
   return (
-    <div className="modalMask">
-      <div className="modalWrapper">
-        <div className="right">
-          <div className="rightContentWrapper">
-            <div className="headerWrapper">
-              <h2>Register</h2>
-            </div>
-            <form className="form" onSubmit={submitHandler}>
-              <div className="inputWrapper">
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-user"></i>
-                  <input
-                    type="text"
-                    placeholder="Enter First Name"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-user-tie"></i>
-                  <input
-                    type="text"
-                    placeholder="Enter Last name"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-envelope"></i>
-                  <input
-                    type="email"
-                    placeholder="Enter Your Email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    pattern="\S+@\S+\.\S+"
-                    title="Your email is invalid"
-                    required
-                  />
-                </div>
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-key"></i>
-                  <input
-                    type="password"
-                    placeholder="Enter Your Password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    minLength={6}
-                    required
-                  />
-                </div>
-              </div>
-              <div className="registerButtonWrapper">
-                <button type="submit" className="registerButton">
-                  {loading ? "Loading..." : "Register"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </div>
+    <Layout title="Register" narrow>
+      <Form
+        title="Create an account"
+        submitLabel="Register"
+        action={register}
+        footer={
+          <p className="form__footer">
+            Already have an account? <Link href="/auth/login">Login</Link>
+          </p>
+        }
+      >
+        {(errors) => (
+          <AccountFields errors={errors} passwordHint="At least 8 characters." passwordRequired />
+        )}
+      </Form>
+    </Layout>
   );
-};
-
-export default Register;
+}
