@@ -1,87 +1,47 @@
-import React, { useState, useContext, useEffect } from "react";
-import { useRouter } from "next/router";
-import Image from "next/image";
 import Link from "next/link";
-import { toast } from "react-toastify";
-import AuthContext from "../../context/auth";
-import Layout from '../../component/layout/Layout';
+import { useRouter } from "next/router";
+import Field from "@/components/Field";
+import Form from "@/components/Form";
+import Layout from "@/components/Layout";
+import { useSession } from "@/context/session";
+import { request } from "@/lib/client";
+import { safeNext } from "@/lib/safe-next";
 
-const Login = () => {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-
+export default function LoginPage() {
   const router = useRouter();
+  const { refresh } = useSession();
 
-    const { loading, error, isAuthenticated, login, clearErrors } = useContext(AuthContext);
-    
-    useEffect(() => {
-      
-    if (error) {
-      toast.error(error);
-      clearErrors();
-    }
-
-    if (isAuthenticated && !loading) {
-      router.push("/");
-    }
-        
-
-  }, [isAuthenticated, error, loading]);
-
-  const submitHandler = (e) => {
-    e.preventDefault();
-    login({ username: email, password });
-  };
+  async function login(form) {
+    await request("POST", "/login", Object.fromEntries(form));
+    await refresh();
+    await router.push(safeNext(router.query.next));
+  }
 
   return (
-    <Layout>
-    <div className="modalMask">
-      <div className="modalWrapper">
-        <div className="right">
-          <div className="rightContentWrapper">
-            <div className="headerWrapper">
-              <h2>Login</h2>
-            </div>
-            <form className="form" onSubmit={submitHandler}>
-              <div className="inputWrapper">
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-envelope"></i>
-                  <input
-                    type="email"
-                    placeholder="Enter Your Email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    pattern="\S+@\S+\.\S+"
-                    title="Your email is invalid"
-                    required
-                  />
-                </div>
-                <div className="inputBox">
-                  <i aria-hidden className="fas fa-key"></i>
-                  <input
-                    type="password"
-                    placeholder="Enter Your Password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-              <div className="loginButtonWrapper">
-                <button type="submit" className="loginButton">
-                  {loading ? "Authenticating..." : "Login"}
-                </button>
-              </div>
-              <p style={{ textDecoration: "none" }} className="signup">
-                New to Internlancer? <Link href="/auth/register">Create an account</Link>
-              </p>
-            </form>
-          </div>
-        </div>
-      </div>
-      </div>
-      </Layout>
+    <Layout title="Login" narrow>
+      <Form
+        title="Login"
+        submitLabel="Login"
+        action={login}
+        footer={
+          <p className="form__footer">
+            New to Internlancer? <Link href="/auth/register">Create an account</Link>
+          </p>
+        }
+      >
+        {() => (
+          <>
+            <Field label="Email" name="email" type="email" autoComplete="email" required />
+            <Field
+              label="Password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+          </>
+        )}
+      </Form>
+    </Layout>
   );
-};
-
-export default Login;
+}

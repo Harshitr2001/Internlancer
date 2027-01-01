@@ -1,15 +1,12 @@
-import { AuthProvider } from '../context/auth';
-import { JobProvider } from '../context/job';
-import '../styles/globals.css'
+import { ToastContainer } from "react-toastify";
+import { SessionProvider } from "@/context/session";
+import "@/styles/globals.css";
 
-function MyApp({ Component, pageProps }) {
+export default function App({ Component, pageProps }) {
   return (
-    <AuthProvider>
-      <JobProvider>
-        <Component {...pageProps} />
-        </JobProvider>
-    </AuthProvider>
+    <SessionProvider>
+      <Component {...pageProps} />
+      <ToastContainer position="bottom-right" />
+    </SessionProvider>
   );
 }
-
-export default MyApp
