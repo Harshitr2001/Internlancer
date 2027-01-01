@@ -1,0 +1,10 @@
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DJ"]
+# The original tables use null=True on text columns. Changing that would need a data
+# migration on existing databases for no visible benefit.
+ignore = ["DJ001"]
